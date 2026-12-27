@@ -1,5 +1,5 @@
 # BhoomiIQ — Product Requirements, UI/UX, HLD and LLD
-**Version:** 0.1 MVP · **Date:** 27 December 2026  
+**Version:** 0.1 MVP (base design; see [vNext market and UX addendum](Market_Feeds_and_UX.md)) · **Date:** 27 December 2026
 **Product:** Independent, source-backed property research for Mysuru and surrounding areas  
 **Audience:** Product owner, engineering, QA, deployment operators and future contributors
 

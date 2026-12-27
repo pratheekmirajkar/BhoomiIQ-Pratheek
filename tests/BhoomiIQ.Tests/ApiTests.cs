@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using BhoomiIQ;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +27,7 @@ public class TestApp:WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Default","Host=localhost;Database=unused");
         builder.UseSetting("Jwt:Key","test-only-key-which-is-32-bytes-long-000");
         builder.UseSetting("Frontend:Origin","https://test.local");
+        builder.UseSetting("Admin:Email","owner@example.test");
         var dbName="BhoomiIQ-tests-"+Guid.NewGuid();
         builder.ConfigureServices(s=>{
             s.RemoveAll<DbContextOptions<AppDb>>();
@@ -53,6 +55,11 @@ public class ApiTests
         await using var factory=new TestApp();using var client=factory.CreateClient();
         var input=new ReportInput("Test",12.33014,76.55204,5,"ResidentialPlot",null,null,null,null);
         Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync("/api/demo/research",input)).StatusCode);
+        var refreshed=await client.PostAsJsonAsync("/api/demo/research/refresh",input);
+        refreshed.EnsureSuccessStatusCode();
+        var snapshot=await refreshed.Content.ReadFromJsonAsync<ReportResult>();
+        Assert.Equal("NotConfigured",snapshot!.MarketData?.Status);
+        Assert.Equal(0,snapshot.Estimate.Count);
         Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync("/api/reports/")).StatusCode);
         var token=await Register(client,factory.Mail,"alpha@example.test");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
@@ -73,5 +80,48 @@ public class ApiTests
         Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync("/api/auth/reset",new{email,token=reset,password="New-TestPassword!456"})).StatusCode);
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
         Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync("/api/reports/")).StatusCode);
+    }
+
+    [Fact]public async Task AdminUserManagementIsProtectedAndBlockRevokesSession()
+    {
+        await using var factory=new TestApp();using var client=factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync("/api/admin/users/")).StatusCode);
+        var memberToken=await Register(client,factory.Mail,"member@example.test");
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",memberToken);
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync("/api/admin/users/")).StatusCode);
+        string memberId;
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var users=scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var roles=scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+            Assert.True((await roles.CreateAsync(new IdentityRole("Admin"))).Succeeded);
+            var owner=new AppUser{Email="owner@example.test",UserName="owner@example.test",EmailConfirmed=true,RegisteredAt=DateTimeOffset.UtcNow};
+            Assert.True((await users.CreateAsync(owner,"Test-Password!123")).Succeeded);
+            Assert.True((await users.AddToRoleAsync(owner,"Admin")).Succeeded);
+            memberId=(await users.FindByEmailAsync("member@example.test"))!.Id;
+        }
+        client.DefaultRequestHeaders.Authorization=null;
+        var login=await client.PostAsJsonAsync("/api/auth/login",new{email="owner@example.test",password="Test-Password!123"});
+        login.EnsureSuccessStatusCode();
+        var ownerToken=(await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",ownerToken);
+        var list=await client.GetAsync("/api/admin/users/?search=member");
+        list.EnsureSuccessStatusCode();
+        var raw=await list.Content.ReadAsStringAsync();
+        Assert.Contains("member@example.test",raw);Assert.DoesNotContain("passwordHash",raw);Assert.DoesNotContain("securityStamp",raw);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PutAsJsonAsync("/api/admin/users/"+memberId+"/block",new{blocked=true})).StatusCode);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",memberToken);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync("/api/reports/")).StatusCode);
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",ownerToken);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PutAsJsonAsync("/api/admin/users/"+memberId+"/block",new{blocked=false})).StatusCode);
+        var logs=await client.GetStringAsync("/api/admin/users/audit");
+        Assert.Contains("Block",logs);Assert.Contains("Unblock",logs);
+        Assert.Equal(HttpStatusCode.NoContent,(await client.PutAsJsonAsync("/api/admin/users/"+memberId+"/role",new{admin=true})).StatusCode);
+        Assert.Contains("GrantAdmin",await client.GetStringAsync("/api/admin/users/audit"));
+    }
+    [Fact]public void MigrationSnapshotMatchesCurrentModel()
+    {
+        using var db=new AppDb(new DbContextOptionsBuilder<AppDb>().UseNpgsql("Host=localhost;Database=unused").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
     }
 }

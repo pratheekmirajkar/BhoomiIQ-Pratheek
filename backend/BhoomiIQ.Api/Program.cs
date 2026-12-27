@@ -37,7 +37,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         var stamp=ctx.Principal?.FindFirstValue("sst");
         var manager=ctx.HttpContext.RequestServices.GetRequiredService<UserManager<AppUser>>();
         var user=id is null?null:await manager.FindByIdAsync(id);
-        if(user is null||!user.EmailConfirmed||!string.Equals(user.SecurityStamp,stamp,StringComparison.Ordinal)) ctx.Fail("Session invalid.");
+        if(user is null||!user.EmailConfirmed||user.IsBlocked||!string.Equals(user.SecurityStamp,stamp,StringComparison.Ordinal)) ctx.Fail("Session invalid.");
     }};
 });
 builder.Services.AddAuthorization(o=>o.AddPolicy("Admin",p=>p.RequireRole("Admin")));
@@ -45,6 +45,8 @@ builder.Services.AddCors(o=>o.AddDefaultPolicy(p=>p.WithOrigins(frontend).AllowA
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddHttpClient<IEmailSender,BrevoEmail>(c=>c.Timeout=TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient("market-feeds",c=>c.Timeout=TimeSpan.FromSeconds(12)).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false}).RemoveAllLoggers();
+builder.Services.AddSingleton<MarketFeeds>();
 builder.Services.AddRateLimiter(o=>{
     o.RejectionStatusCode=429;
     o.AddPolicy("auth",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions{PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
@@ -65,6 +67,7 @@ app.MapGet("/health",async (AppDb db,CancellationToken ct)=>
 app.MapGet("/",()=>Results.Ok(new{service="BhoomiIQ API",openapi="/openapi/v1.json"}));
 AuthRoutes.Map(app,frontend,jwtKey);
 ReportRoutes.Map(app);
+AdminUserRoutes.Map(app,frontend);
 if(!app.Environment.IsEnvironment("Testing"))
 {
     using var scope=app.Services.CreateScope();
@@ -84,7 +87,7 @@ if(!app.Environment.IsEnvironment("Testing"))
         var existing=await users.FindByEmailAsync(adminEmail);
         if(existing==null)
         {
-            var admin=new AppUser{Email=adminEmail,UserName=adminEmail,EmailConfirmed=true};
+            var admin=new AppUser{Email=adminEmail,UserName=adminEmail,EmailConfirmed=true,RegisteredAt=DateTimeOffset.UtcNow};
             var result=await users.CreateAsync(admin,adminPassword);
             if(!result.Succeeded)throw new InvalidOperationException("Admin bootstrap failed; review password policy.");
             var roleResult=await users.AddToRoleAsync(admin,"Admin");

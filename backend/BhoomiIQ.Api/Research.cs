@@ -49,27 +49,31 @@ public static class Research
         var a = Math.Pow(Math.Sin((lat2-lat1)*radians/2),2) + Math.Cos(lat1*radians)*Math.Cos(lat2*radians)*Math.Pow(Math.Sin((lon2-lon1)*radians/2),2);
         return 6371 * 2 * Math.Asin(Math.Sqrt(Math.Clamp(a,0,1)));
     }
-    public static async Task<ReportResult> Build(AppDb db, ReportInput input, CancellationToken ct)
+    public static async Task<ReportResult> Build(AppDb db, ReportInput input, CancellationToken ct, MarketSnapshot? market = null)
     {
         var dlat = input.RadiusKm / 110.5;
         var dlon = input.RadiusKm / (110.5 * Math.Cos(input.Latitude * Math.PI / 180));
         var rows = await db.Evidence.AsNoTracking().Where(x => x.Active && x.Latitude >= input.Latitude-dlat && x.Latitude <= input.Latitude+dlat && x.Longitude >= input.Longitude-dlon && x.Longitude <= input.Longitude+dlon)
             .OrderByDescending(x => x.CheckedOn).Take(2001).ToListAsync(ct);
-        var hits = rows.Select(x => new { Row=x, Distance=Distance(input.Latitude,input.Longitude,x.Latitude,x.Longitude)})
-            .Where(x=>x.Distance<=input.RadiusKm).OrderBy(x=>x.Distance).Select(x=>new EvidenceHit(x.Row.Id,x.Row.Title,x.Row.Category,x.Row.Status,x.Row.SourceType,x.Row.Area,x.Row.Summary,x.Row.SourceUrl,x.Row.SourceName,x.Row.PublishedOn,x.Row.CheckedOn,x.Row.Latitude,x.Row.Longitude,x.Row.LocationPrecision,x.Row.PropertyType,x.Row.AskingPricePerSqFt,x.Row.ListingAreaSqFt,Math.Round(x.Distance,2))).ToList();
+        market = market?.FreshAt(DateTimeOffset.UtcNow);
+        var live = (market?.Listings ?? []).Where(x=>Distance(input.Latitude,input.Longitude,x.Latitude,x.Longitude)<=input.RadiusKm).ToArray();
+        var liveUrls = live.Select(x=>x.SourceUrl).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hits = rows.Where(x=>!liveUrls.Contains(x.SourceUrl)).Select(x=>(Row:x,Origin:"Reviewed")).Concat(live.Select(x=>(Row:x,Origin:"LiveFeed"))).Select(x => new { x.Row, x.Origin, Distance=Distance(input.Latitude,input.Longitude,x.Row.Latitude,x.Row.Longitude)})
+            .Where(x=>x.Distance<=input.RadiusKm).OrderBy(x=>x.Distance).Select(x=>new EvidenceHit(x.Row.Id,x.Row.Title,x.Row.Category,x.Row.Status,x.Row.SourceType,x.Row.Area,x.Row.Summary,x.Row.SourceUrl,x.Row.SourceName,x.Row.PublishedOn,x.Row.CheckedOn,x.Row.Latitude,x.Row.Longitude,x.Row.LocationPrecision,x.Row.PropertyType,x.Row.AskingPricePerSqFt,x.Row.ListingAreaSqFt,Math.Round(x.Distance,2),x.Origin)).ToList();
         var cutoff = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(-1);
         // Listings are comparable by claimed property type, recency and >= 50% / <= 200% area if provided. No automated title verification.
-        var prices = hits.Where(x => x.Category=="MarketListing" && x.PropertyType==input.PropertyType && x.AskingPricePerSqFt!=null && x.CheckedOn>=cutoff
+        const string basis = "Feed";
+        var prices = hits.Where(x => x.Origin=="LiveFeed" && x.Category=="MarketListing" && x.PropertyType==input.PropertyType && x.AskingPricePerSqFt!=null && x.CheckedOn>=cutoff
           && (input.AreaSqFt==null || (x.ListingAreaSqFt>=input.AreaSqFt/2 && x.ListingAreaSqFt<=input.AreaSqFt*2)))
           .GroupBy(x=>x.SourceUrl,StringComparer.OrdinalIgnoreCase).Select(x=>x.First().AskingPricePerSqFt!.Value).Order().ToArray();
         decimal? median = prices.Length<3 ? null : (prices[(prices.Length-1)/2]+prices[prices.Length/2])/2;
         decimal? quotedRate = input.QuotedPrice.HasValue && input.AreaSqFt.HasValue ? Math.Round(input.QuotedPrice.Value/input.AreaSqFt.Value,2):null;
         var estimate = new Estimate(prices.Length,median,prices.Length>0?prices.First():null,prices.Length>0?prices.Last():null,
           median.HasValue && input.AreaSqFt.HasValue?Math.Round(median.Value*input.AreaSqFt.Value,0):null,quotedRate,
-          median.HasValue?"Median of at least three distinct recent advertised comparables. Asking-price indicator only, not a certified value or sale price.":"Insufficient comparable asking-price evidence for a median: at least three distinct reviewed listings are required.");
+          median.HasValue?"Median of current feed observations. Asking-price indicator only, not a certified value or sale price.":"Insufficient matching current feed advertisements for a median: at least three distinct listings are required.",basis);
         var scenarios = (input.GrowthRates??[]).Select(r=>new Growth(r,input.Years!.Value,Math.Round(input.QuotedPrice!.Value*(decimal)Math.Pow(1+(double)r/100,input.Years.Value),0))).ToArray();
-        var limitations = new List<string> { "Research coverage is a broad Mysuru-area rectangle, not an official boundary.", "Distances are straight-line; area-level locations are approximate.", "Evidence is manually reviewed, not live. A proposal is not government approval or execution.", "No title, survey-boundary, road-right, conversion or zoning certification is provided.", "Prices are advertised asking prices; scenarios compound user-entered assumptions and omit taxes, fees and inflation." };
+        var limitations = new List<string> { "Research coverage is a broad Mysuru-area rectangle, not an official boundary.", "Distances are straight-line; area-level locations are approximate.", "Reviewed records are historical observations; configured live feeds are advertised inventory, not independently verified sales. A proposal is not government approval or execution.", "No title, survey-boundary, road-right, conversion or zoning certification is provided.", "Prices are advertised asking prices; scenarios compound user-entered assumptions and omit taxes, fees and inflation." };
         if(rows.Count>2000) limitations.Add("The source search reached its record cap; results may be incomplete.");
-        return new ReportResult(input,DateTimeOffset.UtcNow,estimate,hits.Take(200).ToArray(),scenarios,limitations.ToArray());
+        return new ReportResult(input,DateTimeOffset.UtcNow,estimate,hits.Take(200).ToArray(),scenarios,limitations.ToArray(),market?.Info);
     }
 }
