@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: bhoomiiq-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/BhoomiIQ.Api/Dockerfile
+    dockerContext: ./backend/BhoomiIQ.Api
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__Default
+        sync: false
+      - key: Jwt__Key
+        generateValue: true
+      - key: Frontend__Origin
+        sync: false
+      - key: Email__ApiKey
+        sync: false
+      - key: Email__SenderEmail
+        sync: false
+      - key: Admin__Email
+        sync: false
+      - key: Admin__Password
+        sync: false
+      - key: Seed__PublicEvidence
+        value: "true"

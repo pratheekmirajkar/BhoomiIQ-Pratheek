@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bhoomiiq
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${BHOOMIIQ_DB_PASSWORD:?Set BHOOMIIQ_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5437:5432"
+    volumes:
+      - bhoomiiq-db:/var/lib/postgresql/data
+volumes:
+  bhoomiiq-db:

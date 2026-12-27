@@ -1,0 +1,1 @@
+{"name":"bhoomiiq-local-database","version":"0.1.0","private":true,"type":"module","scripts":{"start":"node local-postgres.mjs"},"dependencies":{"embedded-postgres":"17.12.0-beta.19"}}
