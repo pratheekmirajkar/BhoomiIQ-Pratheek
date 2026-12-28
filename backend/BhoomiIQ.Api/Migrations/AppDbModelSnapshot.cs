@@ -22,6 +22,18 @@ namespace BhoomiIQ.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("BhoomiIQ.AdminAudit", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<string>("Action").IsRequired().HasMaxLength(40).HasColumnType("character varying(40)");
+                    b.Property<string>("ActorId").IsRequired().HasMaxLength(450).HasColumnType("character varying(450)");
+                    b.Property<DateTimeOffset>("At").HasColumnType("timestamp with time zone");
+                    b.Property<string>("TargetId").IsRequired().HasMaxLength(450).HasColumnType("character varying(450)");
+                    b.HasKey("Id");
+                    b.HasIndex("At");
+                    b.ToTable("AdminAudits");
+                });
+
             modelBuilder.Entity("BhoomiIQ.AppUser", b =>
                 {
                     b.Property<string>("Id")
@@ -40,6 +52,12 @@ namespace BhoomiIQ.Api.Migrations
 
                     b.Property<bool>("EmailConfirmed")
                         .HasColumnType("boolean");
+
+                    b.Property<bool>("IsBlocked").HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastLoginAt").HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RegisteredAt").HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("boolean");

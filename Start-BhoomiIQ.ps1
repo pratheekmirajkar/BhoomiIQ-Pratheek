@@ -34,7 +34,7 @@ $env:Admin__Password = $secrets.adminPassword
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 $env:ASPNETCORE_URLS = 'http://localhost:5080'
 $env:Frontend__Origin = 'http://localhost:5173'
-$env:Seed__PublicEvidence = 'true'
+$env:Seed__PublicEvidence = 'false'
 # Optional email delivery: inherit explicitly configured values from the launching terminal.
 # Without both values, live transactional email remains disabled; never commit API keys.
 function Test-Port([int]$Port) {

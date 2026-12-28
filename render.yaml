@@ -24,4 +24,4 @@ services:
       - key: Admin__Password
         sync: false
       - key: Seed__PublicEvidence
-        value: "true"
+        value: "false"

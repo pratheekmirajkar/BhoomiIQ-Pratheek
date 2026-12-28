@@ -239,3 +239,25 @@ BEGIN
 END $EF$;
 COMMIT;
 
+
+-- V1.1 account management migration. Existing dates intentionally remain unknown.
+START TRANSACTION;
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261228010000_AdminUsers') THEN
+        ALTER TABLE "AspNetUsers" ADD COLUMN "RegisteredAt" timestamp with time zone;
+        ALTER TABLE "AspNetUsers" ADD COLUMN "LastLoginAt" timestamp with time zone;
+        ALTER TABLE "AspNetUsers" ADD COLUMN "IsBlocked" boolean NOT NULL DEFAULT FALSE;
+        CREATE TABLE "AdminAudits" (
+            "Id" uuid NOT NULL PRIMARY KEY,
+            "ActorId" character varying(450) NOT NULL,
+            "TargetId" character varying(450) NOT NULL,
+            "Action" character varying(40) NOT NULL,
+            "At" timestamp with time zone NOT NULL
+        );
+        CREATE INDEX "IX_AdminAudits_At" ON "AdminAudits" ("At");
+        INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+        VALUES ('20261228010000_AdminUsers', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;

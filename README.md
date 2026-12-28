@@ -29,7 +29,7 @@ $env:Email__ApiKey = "<your Brevo API key>"
 $env:Email__SenderEmail = "<verified sending address>"
 dotnet run --project backend/BhoomiIQ.Api --no-launch-profile
 ```
-On bash, use export NAME='value' instead of PowerShell assignment. API applies EF migrations and seeds a small set of public-source records by default. Disable seed with Seed__PublicEvidence=false. Check http://localhost:5080/health and http://localhost:5080/openapi/v1.json. Demo research works without Brevo; email register/verification/reset require configured sender, and an unconfirmed account cannot sign in. The optional bootstrapped local admin is already confirmed.
+On bash, use export NAME='value' instead of PowerShell assignment. API applies EF migrations. On a fresh installation, curated demo seeds are disabled. Opt into archival demonstration records only with Seed__PublicEvidence=true. Existing manually reviewed records are retained; administrators can deactivate outdated ones without deleting saved reports. Check http://localhost:5080/health and http://localhost:5080/openapi/v1.json. Demo research works without Brevo; email register/verification/reset require configured sender, and an unconfirmed account cannot sign in. The optional bootstrapped local admin is already confirmed.
 
 ### 3. Frontend
 In another terminal: 
@@ -38,7 +38,7 @@ cd frontend
 npm ci
 npm run dev
 ```
-Open http://localhost:5173. Vite sends /api requests to localhost:5080. Use exactly the configured origin. Try the Huyilalu example. Enter report name and optionally area, asking quotation in rupees, and scenario rates. Select map locations, generate and print a report, sign in to save, compare saved snapshots, use admin evidence library if your account is admin.
+Open http://localhost:5173. Vite sends /api requests to localhost:5080. Use exactly the configured origin. Enter a report name and coordinates, or select a point on the map. Click Map view to expand, scroll to zoom, drag to pan and Escape or Close map to return. Enter optional area, asking quotation in rupees, and scenario rates. Select map locations, generate and print a report, sign in to save, compare saved snapshots, use admin evidence library if your account is admin.
 
 ### 4. Tests and build
 ```bash
@@ -48,7 +48,14 @@ cd frontend
 npm run build
 npm audit --omit=dev
 ```
-CI workflow is configured for future GitHub use. No remote push is performed. Test email adapter proves token workflows, not live inbox delivery.
+CI workflow runs on GitHub branches and pull requests. Test email adapter proves token workflows, not live inbox delivery.
+
+## Current market inventory (next iteration)
+
+Generating a research report and selecting **Refresh market prices** request the configured inventory feeds. Requests share a five-minute cooldown. Configure authorized inventory feeds on the API server first; see [Market feed integration](docs/Market_Feeds_and_UX.md). No portal or builder API is included by default; a fresh installation has no hardcoded prices. A provider must grant access and supply a compatible feed or adapter. Reviewed advertisements are historical only, excluded from current valuations and hidden by default in the evidence list. No automatic website scraping or invented market data is used.
+
+## Account administration
+Use the top-right profile menu to sign out. Admin accounts can open **User management**; see [the V1.1 account administration design](docs/User_Management.md).
 
 ## Free deployment after approval
 1. Set up free Neon project. Set API ConnectionStrings__Default as Npgsql connection string with SSL Mode=Require (host, database, username, password); keep credentials server-side.
@@ -59,4 +66,4 @@ CI workflow is configured for future GitHub use. No remote push is performed. Te
 6. Register test account, verify received email, sign in, save/compare, reset password, test admin role and data privacy.
 7. Confirm no paid subscriptions or paid cloud service upgrades. Back up data before production use.
 
-**MVP limitations:** manually reviewed evidence, rough locality distances, no legal zoning/title determination, no AI live research or payment; pure mathematical user-entered appreciation scenarios. Actual email provider, cloud accounts, security review and source licence review are launch prerequisites.
+**MVP limitations:** manually reviewed evidence and optional authorized inventory feeds, rough locality distances, no legal zoning/title determination, no AI live research or payment; pure mathematical user-entered appreciation scenarios. Actual email provider, cloud accounts, security review and source licence review are launch prerequisites.

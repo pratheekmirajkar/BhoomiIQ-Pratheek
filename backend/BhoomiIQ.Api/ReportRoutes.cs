@@ -10,16 +10,21 @@ public static class ReportRoutes
     static string Owner(ClaimsPrincipal user)=>user.FindFirstValue("sub")!;
     public static void Map(WebApplication app)
     {
-        app.MapPost("/api/demo/research",async (ReportInput input,AppDb db,CancellationToken ct)=>{
+        app.MapPost("/api/demo/research",async (ReportInput input,AppDb db,MarketFeeds feeds,CancellationToken ct)=>{
             var error=Research.Validate(input);if(error!=null)return Results.BadRequest(new{message=error});
-            return Results.Ok(await Research.Build(db,input,ct));
+            return Results.Ok(await Research.Build(db,input,ct,feeds.Current));
+        }).RequireRateLimiting("demo");
+        app.MapPost("/api/demo/research/refresh",async (ReportInput input,AppDb db,MarketFeeds feeds,CancellationToken ct)=>{
+            var error=Research.Validate(input);if(error!=null)return Results.BadRequest(new{message=error});
+            var snapshot=await feeds.Refresh(ct);
+            return Results.Ok(await Research.Build(db,input,ct,snapshot));
         }).RequireRateLimiting("demo");
         var reports=app.MapGroup("/api/reports").RequireAuthorization().RequireRateLimiting("user");
-        reports.MapPost("/",async (ReportInput input,AppDb db,ClaimsPrincipal user,CancellationToken ct)=>{
+        reports.MapPost("/",async (ReportInput input,AppDb db,MarketFeeds feeds,ClaimsPrincipal user,CancellationToken ct)=>{
             var error=Research.Validate(input);if(error!=null)return Results.BadRequest(new{message=error});
             var owner=Owner(user);
             if(await db.SavedReports.CountAsync(x=>x.OwnerId==owner,ct)>=50)return Results.BadRequest(new{message="The demo account allows 50 saved reports. Delete one before saving another."});
-            var report=await Research.Build(db,input,ct);
+            var report=await Research.Build(db,input,ct,feeds.Current);
             var row=new SavedReport{OwnerId=owner,Title=input.Title,SnapshotJson=JsonSerializer.Serialize(report,JsonOptions)};
             db.SavedReports.Add(row);await db.SaveChangesAsync(ct);
             return Results.Created($"/api/reports/{row.Id}",new{row.Id,row.Title,row.CreatedAt,report});

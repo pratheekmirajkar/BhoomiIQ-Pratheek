@@ -23,7 +23,7 @@ public static class AuthRoutes
     }
     static string Link(string frontend,string route,string email,string token)=>QueryHelpers.AddQueryString(frontend+route,new Dictionary<string,string?>{{"email",email},{"token",Encode(token)}});
     static IResult Generic()=>Results.Ok(new{message="If the account is eligible, an email will be sent. Check spam or try again later."});
-    static async Task SendVerification(UserManager<AppUser> users,IEmailSender mail,string frontend,AppUser user,CancellationToken ct)
+    internal static async Task SendVerification(UserManager<AppUser> users,IEmailSender mail,string frontend,AppUser user,CancellationToken ct)
     {
         var token=await users.GenerateEmailConfirmationTokenAsync(user);
         await mail.Send(user.Email!,"Verify your BhoomiIQ email","Please verify your email. This link expires in two hours.",Link(frontend,"/verify",user.Email!,token),ct);
@@ -35,7 +35,7 @@ public static class AuthRoutes
             if(!EmailValid(input.Email)||!PasswordLength(input.Password))return Results.BadRequest(new{message="Enter a valid email and 12–128 character password."});
             var email=input.Email.Trim();var existing=await users.FindByEmailAsync(email);
             if(existing!=null)return Generic();
-            var user=new AppUser{Email=email,UserName=email};
+            var user=new AppUser{Email=email,UserName=email,RegisteredAt=DateTimeOffset.UtcNow};
             var result=await users.CreateAsync(user,input.Password);
             if(!result.Succeeded)return result.Errors.Any(e=>e.Code is "DuplicateUserName" or "DuplicateEmail")?Generic():Results.BadRequest(new{message=string.Join(" ",result.Errors.Select(e=>e.Description))});
             try{await SendVerification(users,mail,frontend,user,ct);}catch(HttpRequestException){return Results.StatusCode(503);}catch(InvalidOperationException){return Results.StatusCode(503);}
@@ -44,7 +44,7 @@ public static class AuthRoutes
         a.MapPost("/resend",async (EmailInput input,UserManager<AppUser> users,IEmailSender mail,CancellationToken ct)=>{
             if(!EmailValid(input.Email))return Results.BadRequest(new{message="Enter a valid email."});
             var user=await users.FindByEmailAsync(input.Email.Trim());
-            if(user!=null&&!user.EmailConfirmed){try{await SendVerification(users,mail,frontend,user,ct);}catch(HttpRequestException){}catch(InvalidOperationException){}}
+            if(user!=null&&!user.EmailConfirmed&&!user.IsBlocked){try{await SendVerification(users,mail,frontend,user,ct);}catch(HttpRequestException){}catch(InvalidOperationException){}}
             return Generic();
         });
         a.MapPost("/verify",async (VerifyInput input,UserManager<AppUser> users)=>{
@@ -56,9 +56,11 @@ public static class AuthRoutes
         });
         a.MapPost("/login",async (AuthInput input,UserManager<AppUser> users,SignInManager<AppUser> signIn)=>{
             if(!EmailValid(input.Email)||!PasswordLength(input.Password))return Results.Unauthorized();
-            var user=await users.FindByEmailAsync(input.Email.Trim());if(user==null)return Results.Unauthorized();
+            var user=await users.FindByEmailAsync(input.Email.Trim());if(user==null||user.IsBlocked)return Results.Unauthorized();
             var result=await signIn.CheckPasswordSignInAsync(user,input.Password,true);
             if(!result.Succeeded){if(result.IsNotAllowed&&await users.CheckPasswordAsync(user,input.Password))return Results.Json(new{message="Verify your email before signing in."},statusCode:403);return Results.Unauthorized();}
+            user.LastLoginAt=DateTimeOffset.UtcNow;
+            if(!(await users.UpdateAsync(user)).Succeeded)return Results.StatusCode(503);
             var roles=await users.GetRolesAsync(user);
             var claims=new List<Claim>{new("sub",user.Id),new("email",user.Email!),new("sst",user.SecurityStamp??""),new(JwtRegisteredClaimNames.Jti,Guid.NewGuid().ToString())};
             claims.AddRange(roles.Select(r=>new Claim("role",r)));
@@ -68,7 +70,7 @@ public static class AuthRoutes
         });
         a.MapPost("/forgot",async (EmailInput input,UserManager<AppUser> users,IEmailSender mail,CancellationToken ct)=>{
             if(!EmailValid(input.Email))return Results.BadRequest(new{message="Enter a valid email."});
-            var user=await users.FindByEmailAsync(input.Email.Trim());if(user!=null&&user.EmailConfirmed){
+            var user=await users.FindByEmailAsync(input.Email.Trim());if(user!=null&&user.EmailConfirmed&&!user.IsBlocked){
                 var token=await users.GeneratePasswordResetTokenAsync(user);
                 try{await mail.Send(user.Email!,"Reset your BhoomiIQ password","Reset your password using this link. It expires in two hours.",Link(frontend,"/reset",user.Email!,token),ct);}catch(HttpRequestException){}catch(InvalidOperationException){}
             }
