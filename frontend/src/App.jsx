@@ -38,7 +38,12 @@ function App(){
   function signOut(){setProfileOpen(false);setSession(null);sessionStorage.removeItem('bhoomiiq-session');setSaved([]);setSelected([]);setComparisons([]);newResearch()}
   const fetchSaved=useCallback(async()=>{if(!token)return;try{setSaved(await api('/api/reports/',{token}))}catch(e){setError(e.message)}},[token])
   useEffect(()=>{if(token)fetchSaved()},[token,fetchSaved])
-  async function findLocations(e){\n    e?.preventDefault();setError('');setNotice('');setLocations([]);setLocationBusy(true)\n    try{setLocations(await searchLocations(locationQuery))}catch(e){setError(e.message)}finally{setLocationBusy(false)}\n  }\n  function chooseLocation(location){update('latitude',String(location.latitude));update('longitude',String(location.longitude));if(!form.title.trim())update('title',location.label.split(',')[0].slice(0,120));setReport(null);setSavedSnapshot(false);setLocations([]);setNotice('Location selected. Coordinates were filled from '+location.sourceName+'. Verify the map pin before generating a report.')}\n  async function run(e,refresh=false){
+  async function findLocations(e){
+    e?.preventDefault();setError('');setNotice('');setLocations([]);setLocationBusy(true)
+    try{setLocations(await searchLocations(locationQuery))}catch(e){setError(e.message)}finally{setLocationBusy(false)}
+  }
+  function chooseLocation(location){update('latitude',String(location.latitude));update('longitude',String(location.longitude));if(!form.title.trim())update('title',location.label.split(',')[0].slice(0,120));setReport(null);setSavedSnapshot(false);setLocations([]);setNotice('Location selected. Coordinates were filled from '+location.sourceName+'. Verify the map pin before generating a report.')}
+  async function run(e,refresh=false){
     e?.preventDefault();setError('');setNotice('');setBusy(true)
     try{const input=refresh&&report&&!changedInputs?report.input:researchPayload(form);const result=await api('/api/demo/research/refresh',{method:'POST',body:input});setReport(result);setSavedSnapshot(false);setNotice(refresh?'Research report updated. See market source status below.':'Research complete. Review the evidence and limitations below.')}
     catch(e){setError(e.message)}finally{setBusy(false)}
