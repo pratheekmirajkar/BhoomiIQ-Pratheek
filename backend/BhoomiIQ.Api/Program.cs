@@ -47,6 +47,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddHttpClient<IEmailSender,BrevoEmail>(c=>c.Timeout=TimeSpan.FromSeconds(15));
 builder.Services.AddHttpClient("market-feeds",c=>c.Timeout=TimeSpan.FromSeconds(12)).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false}).RemoveAllLoggers();
 builder.Services.AddSingleton<MarketFeeds>();
+builder.Services.AddHttpClient<LocationSearch>(c=>{ c.Timeout=TimeSpan.FromSeconds(8); c.DefaultRequestHeaders.UserAgent.ParseAdd("BhoomiIQ/0.1 (public location search; contact: support@bhoomiiq.app)"); c.DefaultRequestHeaders.Accept.ParseAdd("application/json"); }).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false}).RemoveAllLoggers();
 builder.Services.AddRateLimiter(o=>{
     o.RejectionStatusCode=429;
     o.AddPolicy("auth",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString()??"unknown",_=>new FixedWindowRateLimiterOptions{PermitLimit=12,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
@@ -67,6 +68,13 @@ app.MapGet("/health",async (AppDb db,CancellationToken ct)=>
 app.MapGet("/",()=>Results.Ok(new{service="BhoomiIQ API",openapi="/openapi/v1.json"}));
 AuthRoutes.Map(app,frontend,jwtKey);
 ReportRoutes.Map(app);
+app.MapGet("/api/locations/search", async (string? q, LocationSearch search, CancellationToken ct) => {
+    var error = LocationSearch.Validate(q);
+    if (error is not null) return Results.BadRequest(new { message = error });
+    try { return Results.Ok(await search.Search(q!.Trim(), ct)); }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Results.StatusCode(499); }
+    catch (HttpRequestException) { return Results.Problem("The free OpenStreetMap search service is temporarily unavailable. Please try again later.", statusCode: 503); }
+}).RequireRateLimiting("demo");
 AdminUserRoutes.Map(app,frontend);
 if(!app.Environment.IsEnvironment("Testing"))
 {
