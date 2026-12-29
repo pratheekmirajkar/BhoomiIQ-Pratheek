@@ -30,3 +30,9 @@ export function researchPayload(f){
   if(rates.some(x=>!Number.isFinite(x))||f.rates.split(',').some(s=>f.rates.trim()!==''&&s.trim()===''))throw new Error('Separate valid scenario rates with commas.')
   return {title:f.title.trim(),latitude,longitude,radiusKm,propertyType:f.propertyType,areaSqFt:f.area===''?null:Number(f.area),quotedPrice:f.price===''?null:Number(f.price),years:rates.length?Number(f.years):null,growthRates:rates}
 }
+
+export async function searchLocations(query){
+  const value=String(query||'').trim()
+  if(value.length<3||value.length>120)throw new Error('Enter at least 3 and at most 120 characters.')
+  return api('/api/locations/search?q='+encodeURIComponent(value))
+}
