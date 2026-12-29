@@ -2,7 +2,7 @@ import React,{useState,useEffect,useMemo,useCallback,useRef} from 'react'
 import {MapPin, LayoutDashboard, Search, Bookmark, GitCompareArrows, Settings, ArrowRight, LogIn, LogOut, Menu, X, ShieldCheck, ExternalLink, Layers, Map, ChevronRight, CircleAlert, RefreshCw, Printer, Database, Plus, Check, Eye, Trash2, Clock, Info, ChartNoAxesCombined, Mail, Users, ChevronDown} from 'lucide-react'
 import PropertyMap from './PropertyMap.jsx'
 import UserManagement from './UserManagement.jsx'
-import {api,money,number,date,typeLabel,categories,states,sourceTypes,propertyTypes,researchPayload} from './api.js'
+import {api,money,number,date,typeLabel,categories,states,sourceTypes,propertyTypes,researchPayload,searchLocations} from './api.js'
 
 const blankForm={title:'',latitude:'',longitude:'',radiusKm:'5',propertyType:'ResidentialPlot',area:'',price:'',years:'10',rates:''}
 const newEvidence={title:'',category:'Infrastructure',status:'Proposed',sourceType:'Government',area:'',summary:'',sourceUrl:'',sourceName:'',publishedOn:'',checkedOn:new Date().toISOString().slice(0,10),latitude:'',longitude:'',locationPrecision:'Area',propertyType:'ResidentialPlot',askingPricePerSqFt:'',listingAreaSqFt:'',active:true}
@@ -27,7 +27,7 @@ function App(){
     document.addEventListener('pointerdown',outside);document.addEventListener('keydown',key)
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key)}
   },[profileOpen])
-  const [authMode,setAuthMode]=useState(emailFlow.flow||'login'),[form,setForm]=useState(blankForm),[report,setReport]=useState(null),[saved,setSaved]=useState([]),[selected,setSelected]=useState([]),[comparisons,setComparisons]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[savedSnapshot,setSavedSnapshot]=useState(false)
+  const [authMode,setAuthMode]=useState(emailFlow.flow||'login'),[form,setForm]=useState(blankForm),[report,setReport]=useState(null),[saved,setSaved]=useState([]),[selected,setSelected]=useState([]),[comparisons,setComparisons]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[savedSnapshot,setSavedSnapshot]=useState(false),[locationQuery,setLocationQuery]=useState(''),[locations,setLocations]=useState([]),[locationBusy,setLocationBusy]=useState(false)
   const navTo=(id)=>{setPage(id);setProfileOpen(false);setDrawer(false);setMapExpanded(false);setError('');setNotice('');window.scrollTo({top:0,behavior:'smooth'})}
   const authTo=(mode='login')=>{setAuthMode(mode);navTo('auth')}
   const newResearch=()=>{setForm({...blankForm});setReport(null);setSavedSnapshot(false);navTo('research')}
@@ -38,7 +38,7 @@ function App(){
   function signOut(){setProfileOpen(false);setSession(null);sessionStorage.removeItem('bhoomiiq-session');setSaved([]);setSelected([]);setComparisons([]);newResearch()}
   const fetchSaved=useCallback(async()=>{if(!token)return;try{setSaved(await api('/api/reports/',{token}))}catch(e){setError(e.message)}},[token])
   useEffect(()=>{if(token)fetchSaved()},[token,fetchSaved])
-  async function run(e,refresh=false){
+  async function findLocations(e){\n    e?.preventDefault();setError('');setNotice('');setLocations([]);setLocationBusy(true)\n    try{setLocations(await searchLocations(locationQuery))}catch(e){setError(e.message)}finally{setLocationBusy(false)}\n  }\n  function chooseLocation(location){update('latitude',String(location.latitude));update('longitude',String(location.longitude));if(!form.title.trim())update('title',location.label.split(',')[0].slice(0,120));setReport(null);setSavedSnapshot(false);setLocations([]);setNotice('Location selected. Coordinates were filled from '+location.sourceName+'. Verify the map pin before generating a report.')}\n  async function run(e,refresh=false){
     e?.preventDefault();setError('');setNotice('');setBusy(true)
     try{const input=refresh&&report&&!changedInputs?report.input:researchPayload(form);const result=await api('/api/demo/research/refresh',{method:'POST',body:input});setReport(result);setSavedSnapshot(false);setNotice(refresh?'Research report updated. See market source status below.':'Research complete. Review the evidence and limitations below.')}
     catch(e){setError(e.message)}finally{setBusy(false)}
@@ -98,7 +98,7 @@ function App(){
             <section className="panel form-panel"><div className="panel-head"><h2>Research a location</h2><p>Enter coordinates or select a point on the map.</p></div>
               <form onSubmit={run} className="research-form">
                 <Field label="Report name"><input required maxLength={120} placeholder="e.g. Residential plot research" value={form.title} onChange={e=>update('title',e.target.value)}/></Field>
-                <div className="two"><Field label="Latitude"><input required type="number" step="any" value={form.latitude} onChange={e=>update('latitude',e.target.value)}/></Field><Field label="Longitude"><input required type="number" step="any" value={form.longitude} onChange={e=>update('longitude',e.target.value)}/></Field></div>
+                <Field label="Find a locality, address or layout"><div className="location-search"><input maxLength="120" placeholder="e.g. Vijayanagar, Huyilalu, Bogadi" value={locationQuery} onChange={e=>setLocationQuery(e.target.value)}/><button className="button secondary" type="button" disabled={locationBusy||locationQuery.trim().length<3} onClick={findLocations}>{locationBusy?<RefreshCw size={16} className="spin"/>:<Search size={16}/>} Search</button></div><small>One search when you press Search; not live autocomplete. Free OpenStreetMap results, limited to Mysuru-area coverage.</small></Field>{locations.length>0&&<div className="location-results" aria-label="Location search results">{locations.map(location=><button type="button" className="location-result" key={location.id} onClick={()=>chooseLocation(location)}><b>{location.label.split(',')[0]}</b><span>{location.label}</span><small>{location.locationPrecision} · {location.sourceName}</small></button>)}</div>}<div className="two"><Field label="Latitude"><input required type="number" step="any" value={form.latitude} onChange={e=>update('latitude',e.target.value)}/></Field><Field label="Longitude"><input required type="number" step="any" value={form.longitude} onChange={e=>update('longitude',e.target.value)}/></Field></div>
                 <Field label="Search radius"><Select value={form.radiusKm} onChange={v=>update('radiusKm',v)} options={['0.5','1','2','3','5','10']} labels={v=>v+' km'}/></Field>
                 <Field label="Property type"><Select value={form.propertyType} onChange={v=>update('propertyType',v)} options={propertyTypes} labels={typeLabel}/></Field>
                 <div className="two"><Field label="Area (sq. ft.)"><input type="number" min="1" placeholder="Optional" value={form.area} onChange={e=>update('area',e.target.value)}/></Field><Field label="Quoted price (₹)"><input type="number" min="1" placeholder="Optional" value={form.price} onChange={e=>update('price',e.target.value)}/></Field></div>
